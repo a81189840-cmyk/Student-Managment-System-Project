@@ -1,10 +1,11 @@
 import express from 'express';
-import { getAllStudents, getStudentById, createStudent, updateStudent, deleteStudent } from '../controllers/studentController.js';
-import { validateStudent } from "../middleware/validationMiddleware.js";
+import {getAllStudents,getStudentById,createStudent,updateStudent,deleteStudent,updateMyProfile} from '../controllers/studentController.js';
+import {protect,authorizeRoles} from '../middleware/authMiddleware.js';
 const router = express.Router();
-router.get('/students', getAllStudents);
-router.get('/students/:id', getStudentById);
-router.post('/students', validateStudent, createStudent);
-router.put('/students/:id', updateStudent);
-router.delete('/students/:id', deleteStudent);
+router.get('/',protect,authorizeRoles('faculty', 'admin'),getAllStudents);
+router.put( '/me', protect, authorizeRoles('student'), updateMyProfile);
+router.get('/:id',protect,authorizeRoles('student','faculty','admin'),getStudentById);
+router.post( '/', protect, authorizeRoles('admin'), createStudent);
+router.put('/:id',protect,authorizeRoles('admin'),updateStudent);
+router.delete('/:id',protect,authorizeRoles('admin'),deleteStudent);
 export default router;

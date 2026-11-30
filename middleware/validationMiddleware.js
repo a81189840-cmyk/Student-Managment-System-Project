@@ -1,29 +1,73 @@
 export const validateRegistration = (req, res, next) => {
     try {
-        const { name, email, password, role, profile } = req.body;
+        const { name, email, password, role, profile } = req.body || {};
+
         if (!name || !email || !password || !role || !profile) {
-            return res.status(400).json({ message: "Name, email, password, role and profile are required" });
+            return res.status(400).json({
+                message: "Name, email, password, role and profile are required"
+            });
         }
+
         if (typeof name !== "string" || name.trim().length < 2) {
-            return res.status(400).json({ message: "Name must contain at least 2 characters" });
+            return res.status(400).json({
+                message: "Name must contain at least 2 characters"
+            });
         }
+
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
         if (typeof email !== "string" || !emailRegex.test(email.trim())) {
-            return res.status(400).json({ message: "Please provide a valid email address" });
+            return res.status(400).json({
+                message: "Please provide a valid email address"
+            });
         }
-        if (typeof password !== "string" || password.length < 6) {
-            return res.status(400).json({ message: "Password must be at least 6 characters long" });
+
+        if (typeof password !== "string" || password.length < 8) {
+            return res.status(400).json({
+                message: "Password must be at least 8 characters long"
+            });
         }
-        if (!["student", "faculty"].includes(role)) {
-            return res.status(400).json({ message: "Role must be student or faculty" });
+
+        if (role !== "student") {
+            return res.status(403).json({
+                message: "Only students can register publicly"
+            });
         }
+
         if (
-            typeof profile !== "object" || profile === null || Array.isArray(profile)) {
-            return res.status(400).json({ message: "Profile must be a valid JSON object" });
+            typeof profile !== "object" ||
+            profile === null ||
+            Array.isArray(profile)
+        ) {
+            return res.status(400).json({
+                message: "Profile must be a valid JSON object"
+            });
         }
+
+        const allowedProfileFields = [
+            "phone",
+            "DOB",
+            "address",
+            "enrollmentNumber",
+            "department",
+            "semester"
+        ];
+
+        const unexpectedFields = Object.keys(profile).filter(
+            (field) => !allowedProfileFields.includes(field)
+        );
+
+        if (unexpectedFields.length > 0) {
+            return res.status(400).json({
+                message: "Profile contains unsupported fields"
+            });
+        }
+
         next();
     } catch (error) {
-        return res.status(400).json({ message: "Invalid registration data" });
+        return res.status(400).json({
+            message: "Invalid registration data"
+        });
     }
 };
 export const validateStudent = (req, res, next) => {

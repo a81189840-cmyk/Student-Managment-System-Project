@@ -1,9 +1,11 @@
 import express from 'express';
 import { getAllCourses, getCourseById, createCourse, updateCourse, deleteCourse } from '../controllers/courseController.js';
+import { protect, authorizeRoles } from '../middleware/authMiddleware.js';
+import { validateCourse } from '../middleware/courseValidation.js';
 const router = express.Router();
-router.get('/courses', getAllCourses);
-router.get('/courses/:id', getCourseById);
-router.post('/courses', createCourse);
-router.put('/courses/:id', updateCourse);
-router.delete('/courses/:id', deleteCourse);
+router.get('/', protect, authorizeRoles('student', 'faculty', 'admin'), getAllCourses);
+router.get('/:id', protect, authorizeRoles('student', 'faculty', 'admin'), getCourseById);
+router.post('/', protect, authorizeRoles('admin', 'faculty'), validateCourse, createCourse);
+router.put('/:id', protect, authorizeRoles('admin', 'faculty'), validateCourse, updateCourse);
+router.delete('/:id', protect, authorizeRoles('admin'), deleteCourse);
 export default router;

@@ -1,68 +1,369 @@
 import Student from "../models/Student.js";
+import Enrollment from "../models/Enrollment.js";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
+const isValidEmail = (email) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+};
+const isValidName = (name) => {
+    return typeof name === "string" &&
+        name.trim().length >= 2;
+};
+const isValidPhone = (phone) => {
+    return typeof phone === "string" &&
+        /^\+?[0-9]{10,15}$/.test(phone.trim());
+};
+
+const isValidDOB = (DOB) => {
+    const date = new Date(DOB);
+    return !Number.isNaN(date.getTime()) &&
+        date < new Date();
+};
+const isValidSemester = (semester) => {
+    return Number.isInteger(Number(semester)) &&
+        Number(semester) >= 1 &&
+        Number(semester) <= 8;
+};
+
+const handleDuplicateError = (error, res) => {
+    if (error.code === 11000) {
+        return res.status(409).json({
+            message: "Email, phone, or enrollment number already exists"
+        });
+    }
+    return null;
+};
 export const createStudent = async (req, res) => {
     try {
-        const data = { ...req.body };
-        data.role = "student";
-        data.password = await bcrypt.hash(data.password, 10);
-        const student = await Student.create(data);
+        const {name,email,phone,DOB,address,enrollmentNumber,department,semester,password } = req.body;
+        if (
+            !name || !email || !phone || !DOB ||!address || !enrollmentNumber ||!department || semester === undefined ||!password
+        ) {
+            return res.status(400).json({ message: "All fields are required"});
+        }
+        if (
+            typeof name !== "string" ||typeof email !== "string" ||typeof phone !== "string" ||typeof address !== "string" ||typeof enrollmentNumber !== "string" ||typeof department !== "string" ||typeof password !== "string"
+        ) {
+            return res.status(400).json({ message: "Invalid input data types" });
+        }
+        if (!isValidName(name)) {
+            return res.status(400).json({ message: "Name must contain at least 2 characters" });
+        }
+        if (!isValidEmail(email.trim())) {
+            return res.status(400).json({message: "Please enter a valid email" });
+        }
+        if (!isValidPhone(phone)) {
+            return res.status(400).json({message: "Please enter a valid phone number"});
+        }
+        if (password.length < 8) {
+            return res.status(400).json({message: "Password must contain at least 8 characters"});
+        }
+        if (
+            !address.trim() ||!enrollmentNumber.trim() ||!department.trim()
+        ) {
+            return res.status(400).json({message: "Address, enrollment number and department cannot be empty"});
+        }
+        if (!isValidSemester(semester)) {
+            return res.status(400).json({message: "Semester must be between 1 and 8" });
+        }
+        if (!isValidDOB(DOB)) {
+            return res.status(400).json({message: "Please enter a valid past date of birth"});
+        }
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const student = await Student.create({name: name.trim(),email: email.trim().toLowerCase(),phone: phone.trim(),DOB: new Date(DOB),address: address.trim(),enrollmentNumber: enrollmentNumber.trim(),department: department.trim(),semester: Number(semester), password: hashedPassword, role: "student"});
         const safeStudent = student.toObject();
         delete safeStudent.password;
-        return res.status(201).json({ message: "Student created successfully", data: safeStudent });
+        return res.status(201).json({message: "Student created successfully",data: safeStudent });
     } catch (error) {
-        if (error.code === 11000) {
-            return res.status(409).json({ message: "Email, phone, or enrollment number already exists" });
+        const duplicateResponse = handleDuplicateError(error, res);
+        if (duplicateResponse) {
+          return duplicateResponse;
         }
-        return res.status(400).json({ message: error.message });
+        if (
+            error.name === "ValidationError" ||
+            error.name === "CastError"
+        ) {
+            return res.status(400).json({message: error.message });
+        }
+        console.error("Create student error:", error.message);
+        return res.status(500).json({message: "Internal server error"});
     }
 };
 export const getAllStudents = async (req, res) => {
     try {
-        const students = await Student.find().select("-password");
-        return res.status(200).json({ count: students.length, data: students });
+        const students = await Student.find()
+            .select("-password")
+            .sort({ createdAt: -1 });
+        return res.status(200).json({count: students.length,data: students});
     } catch (error) {
-        return res.status(500).json({ message: error.message });
+        console.error("Get students error:", error.message);
+        return res.status(500).json({ message: "Internal server error"});
     }
 };
 export const getStudentById = async (req, res) => {
     try {
-        const student = await Student.findById(req.params.id).select("-password");
-        if (!student) {
-            return res.status(404).json({ message: "Student not found" });
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({message: "Invalid student ID"});
         }
-        return res.status(200).json({ data: student });
+        if (req.role === "student" && id !== req.userId) {
+            return res.status(403).json({ message: "You can only view your own student record" });
+        }
+        const student = await Student.findById(id)
+            .select("-password");
+        if (!student) {
+            return res.status(404).json({message: "Student not found"});
+        }
+        return res.status(200).json({data: student});
     } catch (error) {
-        return res.status(400).json({ message: error.message });
+        console.error("Get student error:", error.message);
+        return res.status(500).json({ message: "Internal server error"});
     }
 };
-export const updateStudent = async (req, res) => {
+export const updateMyProfile = async (req, res) => {
     try {
-        const data = { ...req.body };
-        delete data.role;
-        if (data.password) {
-            data.password = await bcrypt.hash(data.password, 10);
+        const data = req.body;
+        const allowedFields = ["phone","address"];
+        const invalidFields = Object.keys(data).filter(
+            field => !allowedFields.includes(field)
+        );
+        if (invalidFields.length > 0) {
+            return res.status(400).json({ message: "These fields cannot be updated", fields: invalidFields});
         }
-        const student = await Student.findByIdAndUpdate(req.params.id, data, { new: true, runValidators: true, projection: { password: 0 } });
+        if (Object.keys(data).length === 0) {
+            return res.status(400).json({message: "Please provide at least one field to update"});
+        }
+        if (
+            data.name !== undefined &&
+            !isValidName(data.name)
+        ) {
+            return res.status(400).json({message: "Invalid name" });
+        }
+        if (
+            data.phone !== undefined &&
+            !isValidPhone(data.phone)
+        ) {
+            return res.status(400).json({
+                message: "Invalid phone number"
+            });
+        }
+        if (
+            data.DOB !== undefined &&
+            !isValidDOB(data.DOB)
+        ) {
+            return res.status(400).json({ message: "Invalid date of birth"});
+        }
+        if (
+            data.address !== undefined &&
+            (
+                typeof data.address !== "string" ||
+                !data.address.trim()
+            )
+        ) {
+            return res.status(400).json({ message: "Invalid address"});
+        }
+        const updateData = { ...data };
+
+        if (updateData.name !== undefined) {
+            updateData.name = updateData.name.trim();
+        }
+
+        if (updateData.phone !== undefined) {
+            updateData.phone = updateData.phone.trim();
+        }
+
+        if (updateData.address !== undefined) {
+            updateData.address = updateData.address.trim();
+        }
+
+        const student = await Student.findByIdAndUpdate(
+            req.userId,
+            { $set: updateData },
+            {
+                new: true,
+                runValidators: true
+            }
+        ).select("-password");
+
         if (!student) {
-            return res.status(404).json({ message: "Student not found" });
+            return res.status(404).json({
+                message: "Student not found"
+            });
         }
-        return res.status(200).json({ message: "Student updated successfully", data: student });
+
+        return res.status(200).json({
+            message: "Your profile updated successfully",
+            data: student
+        });
 
     } catch (error) {
-        if (error.code === 11000) {
-            return res.status(409).json({ message: "Email, phone, or enrollment number already exists" });
+
+        const duplicateResponse = handleDuplicateError(error, res);
+
+        if (duplicateResponse) {
+            return duplicateResponse;
         }
-        return res.status(400).json({ message: error.message });
+
+        return res.status(400).json({
+            message: error.message
+        });
+    }
+};
+
+export const updateStudent = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const data = req.body;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                message: "Invalid student ID"
+            });
+        }
+
+        const allowedFields = ["name","phone", "DOB", "address", "department", "semester", "status"];
+        const invalidFields = Object.keys(data).filter(
+            field => !allowedFields.includes(field)
+        );
+        if (invalidFields.length > 0) {
+            return res.status(400).json({ message: "These fields cannot be updated", fields: invalidFields});
+        }
+        if (Object.keys(data).length === 0) {
+            return res.status(400).json({message: "Please provide at least one field to update" });
+        }
+        if (
+            data.name !== undefined &&
+            !isValidName(data.name)
+        ) {
+            return res.status(400).json({message: "Invalid name" });
+        }
+        if (
+            data.phone !== undefined &&
+            !isValidPhone(data.phone)
+        ) {
+            return res.status(400).json({message: "Invalid phone number"});
+        }
+        if (
+            data.DOB !== undefined &&
+            !isValidDOB(data.DOB)
+        ) {
+            return res.status(400).json({message: "Invalid date of birth"});
+        }
+        if (
+            data.address !== undefined &&
+            (
+                typeof data.address !== "string" ||
+                !data.address.trim()
+            )
+        ) {
+            return res.status(400).json({ message: "Invalid address" });
+        }
+        if (
+            data.department !== undefined &&
+            (
+                typeof data.department !== "string" ||
+                !data.department.trim()
+            )
+        ) {
+            return res.status(400).json({ message: "Invalid department"});
+        }
+        if (
+            data.semester !== undefined &&
+            !isValidSemester(data.semester)
+        ) {
+            return res.status(400).json({
+                message: "Semester must be between 1 and 8"
+            });
+        }
+        if (
+            data.status !== undefined &&
+            !["Active", "Inactive", "Graduated"].includes(data.status)
+        ) {
+            return res.status(400).json({message: "Invalid student status"});
+        }
+        const updateData = { ...data };
+        if (updateData.name !== undefined) {
+            updateData.name = updateData.name.trim();
+        }
+        if (updateData.phone !== undefined) {
+            updateData.phone = updateData.phone.trim();
+        }
+        if (updateData.address !== undefined) {
+            updateData.address = updateData.address.trim();
+        }
+        if (updateData.department !== undefined) {
+            updateData.department = updateData.department.trim();
+        }
+        if (updateData.semester !== undefined) {
+            updateData.semester = Number(updateData.semester);
+        }
+        const student = await Student.findByIdAndUpdate(
+            id,
+            { $set: updateData },
+            {
+                new: true,
+                runValidators: true
+            }
+        ).select("-password");
+
+        if (!student) {
+            return res.status(404).json({
+                message: "Student not found"
+            });
+        }
+
+        return res.status(200).json({
+            message: "Student updated successfully",
+            data: student
+        });
+
+    } catch (error) {
+
+        const duplicateResponse = handleDuplicateError(error, res);
+
+        if (duplicateResponse) {
+            return duplicateResponse;
+        }
+
+        return res.status(400).json({
+            message: error.message
+        });
     }
 };
 export const deleteStudent = async (req, res) => {
     try {
-        const student = await Student.findByIdAndDelete(req.params.id);
-        if (!student) {
-            return res.status(404).json({ message: "Student not found" });
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                message: "Invalid student ID"
+            });
         }
-        return res.status(200).json({ message: "Student deleted successfully" });
+
+        if (await Enrollment.exists({ student: id })) {
+            return res.status(409).json({
+                message: "Remove this student's enrollments before deleting the student"
+            });
+        }
+
+        const student = await Student.findByIdAndDelete(id);
+
+        if (!student) {
+            return res.status(404).json({
+                message: "Student not found"
+            });
+        }
+
+        return res.status(200).json({
+            message: "Student deleted successfully"
+        });
+
     } catch (error) {
-        return res.status(400).json({ message: error.message });
+        console.error("Delete student error:", error.message);
+
+        return res.status(500).json({
+            message: "Internal server error"
+        });
     }
 };

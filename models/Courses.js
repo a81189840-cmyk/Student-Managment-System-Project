@@ -6,8 +6,9 @@ const courseSchema = new Schema(
         courseCode: { type: String, required: true, trim: true },
         department: { type: String, required: true, trim: true },
         semester: { type: Number, required: true, min: 1, max: 8 },
-        credits: { type: Number, required: true },
-        description: { type: String, required: true, trim: true }
+        credits: { type: Number, required: true, min: 1 },
+        description: { type: String, required: true, trim: true },
+        status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' }
     },
     {
         timestamps: true

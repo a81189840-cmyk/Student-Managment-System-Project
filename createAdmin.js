@@ -1,0 +1,1 @@
+import './scripts/createAdmin.js';

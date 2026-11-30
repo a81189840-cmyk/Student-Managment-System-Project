@@ -12,7 +12,7 @@ const studentSchema = new Schema(
         semester: {type: Number,required: true,min: 1,max: 8},
         status: {type: String,enum: ['Active', 'Inactive', 'Graduated'],default: 'Active'},
         password: {type: String,required: true},
-        role : {type : String,enum : ['student','faculty'], required : true,  default: 'student'}
+        role : {type : String,enum : ['student'], required : true,  default: 'student'}
     },
     {
         timestamps: true
