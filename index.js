@@ -36,6 +36,7 @@ const envOrigins = (process.env.FRONTEND_URL || '')
 const allowedOrigins = new Set([
     'http://localhost:5173',
     'http://127.0.0.1:5173',
+    'https://student-managment-system-project-mm.vercel.app',
     ...envOrigins
 ]);
 
