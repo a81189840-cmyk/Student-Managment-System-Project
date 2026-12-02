@@ -14,5 +14,7 @@ const courseSchema = new Schema(
         timestamps: true
     }
 );
+courseSchema.index({ department: 1, semester: 1, status: 1 });
+courseSchema.index({ courseCode: 1 });
 const Course = model('Course', courseSchema);
 export default Course;

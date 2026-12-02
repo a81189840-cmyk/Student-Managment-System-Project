@@ -15,6 +15,7 @@ const facultySchema = new Schema(
         timestamps: true
     }
 );
+facultySchema.index({ role: 1, department: 1 });
 const Faculty = model('Faculty', facultySchema);
 export default Faculty;
 

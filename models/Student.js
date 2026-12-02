@@ -18,5 +18,7 @@ const studentSchema = new Schema(
         timestamps: true
     }
 );
+studentSchema.index({ department: 1, semester: 1, status: 1 });
+studentSchema.index({ createdAt: -1 });
 const Student = model('Student', studentSchema);
 export default Student;

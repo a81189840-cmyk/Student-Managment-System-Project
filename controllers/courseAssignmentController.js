@@ -2,9 +2,10 @@ import mongoose from "mongoose";
 import Course from "../models/Courses.js";
 import CourseAssignment from "../models/CourseAssignment.js";
 import Faculty from "../models/Faculty.js";
+import { buildPagination, parseListQuery } from "../utils/validation.js";
 
 const populateAssignment = (query) => query
-    .populate("faculty", "name email employeeId")
+    .populate("faculty", "name email employeeId department")
     .populate("course", "courseName courseCode department semester credits status");
 
 const resolveReferences = async (facultyId, courseId) => {
@@ -30,9 +31,37 @@ const validateReferences = async (facultyId, courseId, res) => {
 
 export const getAssignments = async (req, res) => {
     try {
+        const { search, hasPagination, page, limit } = parseListQuery(req.query);
         const filter = req.role === "admin" ? {} : { faculty: req.userId };
-        const assignments = await populateAssignment(CourseAssignment.find(filter).sort({ createdAt: -1 }));
-        return res.status(200).json({ count: assignments.length, data: assignments });
+        if (req.role === "admin" && req.query.facultyId && mongoose.isValidObjectId(req.query.facultyId)) {
+            filter.faculty = req.query.facultyId;
+        }
+        if (req.query.courseId && mongoose.isValidObjectId(req.query.courseId)) {
+            filter.course = req.query.courseId;
+        }
+
+        const allMatching = await populateAssignment(CourseAssignment.find(filter).sort({ createdAt: -1 }));
+        const queryLower = search.toLowerCase();
+        const filtered = queryLower
+            ? allMatching.filter((item) => (
+                item.faculty?.name?.toLowerCase().includes(queryLower) ||
+                item.faculty?.employeeId?.toLowerCase().includes(queryLower) ||
+                item.course?.courseName?.toLowerCase().includes(queryLower) ||
+                item.course?.courseCode?.toLowerCase().includes(queryLower) ||
+                item.course?.department?.toLowerCase().includes(queryLower)
+            ))
+            : allMatching;
+
+        const total = filtered.length;
+        const data = hasPagination
+            ? filtered.slice((page - 1) * limit, page * limit)
+            : filtered;
+
+        return res.status(200).json({
+            count: total,
+            data,
+            pagination: buildPagination(total, page, limit)
+        });
     } catch (error) {
         return res.status(500).json({ message: error.message });
     }
@@ -44,7 +73,7 @@ export const createAssignment = async (req, res) => {
         if (!(await validateReferences(facultyId, courseId, res))) return;
         const assignment = await CourseAssignment.create({ faculty: facultyId, course: courseId });
         await assignment.populate([
-            { path: "faculty", select: "name email employeeId" },
+            { path: "faculty", select: "name email employeeId department" },
             { path: "course", select: "courseName courseCode department semester credits status" }
         ]);
         return res.status(201).json({ message: "Course assigned to faculty successfully", data: assignment });
@@ -74,7 +103,7 @@ export const updateAssignment = async (req, res) => {
         assignment.course = courseId;
         await assignment.save();
         await assignment.populate([
-            { path: "faculty", select: "name email employeeId" },
+            { path: "faculty", select: "name email employeeId department" },
             { path: "course", select: "courseName courseCode department semester credits status" }
         ]);
         return res.status(200).json({ message: "Assignment updated successfully", data: assignment });

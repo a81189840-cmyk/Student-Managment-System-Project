@@ -1,22 +1,24 @@
+import { lazy, Suspense, useState } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
-import { useState } from "react";
-import CourseList from "./pages/admin/CourseList";
-import FacultyList from "./pages/admin/FacultyList";
-import StudentList from "./pages/admin/StudentList";
-import CourseCatalog from "./pages/CourseCatalog";
-import MyStudentCourses from "./pages/student/MyCourses";
-import StudentCourseDetails from "./pages/student/CourseDetails";
-import MyFacultyCourses from "./pages/faculty/MyCourses";
-import FacultyCourseDetails from "./pages/faculty/CourseDetails";
-import AssignmentManagement from "./pages/admin/AssignmentManagement";
-import Dashboard from "./pages/Dashboard";
-import Login from "./pages/Login";
-import Profile from "./pages/Profile";
-import Register from "./pages/Register";
-import { useAuth } from "./context/authContext";
+import LoadingState from "./components/LoadingState";
 import Navbar from "./components/Navbar";
 import PrivateRoute from "./components/PrivateRoute";
 import Sidebar from "./components/Sidebar";
+import { useAuth } from "./context/authContext";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Profile = lazy(() => import("./pages/Profile"));
+const CourseCatalog = lazy(() => import("./pages/CourseCatalog"));
+const StudentList = lazy(() => import("./pages/admin/StudentList"));
+const FacultyList = lazy(() => import("./pages/admin/FacultyList"));
+const CourseList = lazy(() => import("./pages/admin/CourseList"));
+const AssignmentManagement = lazy(() => import("./pages/admin/AssignmentManagement"));
+const MyFacultyCourses = lazy(() => import("./pages/faculty/MyCourses"));
+const FacultyCourseDetails = lazy(() => import("./pages/faculty/CourseDetails"));
+const MyStudentCourses = lazy(() => import("./pages/student/MyCourses"));
+const StudentCourseDetails = lazy(() => import("./pages/student/CourseDetails"));
 
 function RoleDashboardRedirect() {
     const { user } = useAuth();
@@ -26,13 +28,22 @@ function RoleDashboardRedirect() {
 
 function DashboardLayout() {
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [collapsed, setCollapsed] = useState(false);
+
     return (
-        <div className="min-h-screen bg-slate-50">
-            <Navbar onMenuClick={() => setSidebarOpen(true)} />
-            <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1600px]">
-                <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
-                <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
-                    <Outlet />
+        <div className="flex min-h-screen bg-slate-50 text-slate-900">
+            <Sidebar
+                open={sidebarOpen}
+                collapsed={collapsed}
+                onToggleCollapse={() => setCollapsed((prev) => !prev)}
+                onNavigate={() => setSidebarOpen(false)}
+            />
+            <div className="flex min-w-0 flex-1 flex-col">
+                <Navbar onMenuClick={() => setSidebarOpen(true)} />
+                <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
+                    <Suspense fallback={<LoadingState message="Loading workspace view…" />}>
+                        <Outlet />
+                    </Suspense>
                 </main>
             </div>
         </div>
@@ -42,7 +53,11 @@ function DashboardLayout() {
 function AppRoutes() {
     const { user, loading, authError } = useAuth();
     if (loading) {
-        return <div className="grid min-h-screen place-items-center text-sm font-medium text-slate-600">Loading your workspace…</div>;
+        return (
+            <div className="grid min-h-screen place-items-center bg-slate-50 p-6">
+                <LoadingState message="Loading your CampusHub workspace…" />
+            </div>
+        );
     }
     return (
         <Routes>
@@ -86,7 +101,11 @@ function AppRoutes() {
 }
 
 function App() {
-    return <BrowserRouter><AppRoutes /></BrowserRouter>;
+    return (
+        <BrowserRouter>
+            <AppRoutes />
+        </BrowserRouter>
+    );
 }
 
 export default App;

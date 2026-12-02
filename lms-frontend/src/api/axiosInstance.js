@@ -1,7 +1,17 @@
 import axios from "axios";
 
+const DEFAULT_API_URL = "http://localhost:5000/api";
+
+export const resolveApiBaseUrl = (rawUrl) => {
+    const trimmed = rawUrl?.trim().replace(/\/+$/, "");
+    if (!trimmed) {
+        return DEFAULT_API_URL;
+    }
+    return trimmed.endsWith("/api") ? trimmed : `${trimmed}/api`;
+};
+
 const axiosInstance = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
+    baseURL: resolveApiBaseUrl(import.meta.env.VITE_API_URL),
     timeout: 15000,
     headers: {
         "Content-Type": "application/json"

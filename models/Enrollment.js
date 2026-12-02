@@ -10,6 +10,7 @@ const enrollmentSchema = new Schema(
 );
 
 enrollmentSchema.index({ student: 1, course: 1 }, { unique: true });
+enrollmentSchema.index({ course: 1, createdAt: -1 });
 
 const Enrollment = model('Enrollment', enrollmentSchema);
 export default Enrollment;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import {
     createAssignment,
     deleteAssignment,
@@ -7,56 +8,99 @@ import {
     updateAssignment
 } from "../../api/courseApi";
 import { getFaculty } from "../../api/facultyApi";
+import AlertBanner from "../../components/AlertBanner";
+import Badge from "../../components/Badge";
+import { statusBadgeTone } from "../../utils/badgeUtils";
 import Button from "../../components/Button";
+import Card from "../../components/Card";
+import ConfirmModal from "../../components/ConfirmModal";
+import Input from "../../components/Input";
 import Modal from "../../components/Modal";
+import PageHeader from "../../components/PageHeader";
+import Select from "../../components/Select";
 import Table from "../../components/Table";
+import { useToast } from "../../context/toastContext";
+
+const PAGE_LIMIT = 10;
 
 export default function AssignmentManagement() {
+    const toast = useToast();
     const [assignments, setAssignments] = useState([]);
+    const [pagination, setPagination] = useState({ page: 1, limit: PAGE_LIMIT, total: 0, totalPages: 1 });
     const [faculty, setFaculty] = useState([]);
     const [courses, setCourses] = useState([]);
+
+    const [searchInput, setSearchInput] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
+    const [facultyFilter, setFacultyFilter] = useState("");
+    const [page, setPage] = useState(1);
+
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const [values, setValues] = useState({ facultyId: "", courseId: "" });
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState("");
-    const [notice, setNotice] = useState("");
+    const [loadError, setLoadError] = useState("");
+    const [modalError, setModalError] = useState("");
 
-    const loadData = useCallback(async () => {
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            setDebouncedSearch(searchInput.trim());
+            setPage(1);
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
+
+    const buildParams = useCallback(() => ({
+        page,
+        limit: PAGE_LIMIT,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(facultyFilter ? { facultyId: facultyFilter } : {})
+    }), [page, debouncedSearch, facultyFilter]);
+
+    const loadAssignments = useCallback(async () => {
+        setLoading(true);
+        setLoadError("");
         try {
-            const [assignmentResponse, facultyResponse, courseResponse] = await Promise.all([
-                getAssignments(),
-                getFaculty(),
-                getCourses()
-            ]);
-            setAssignments(assignmentResponse.data || []);
-            setFaculty((facultyResponse.data || []).filter((member) => member.role === "faculty"));
-            setCourses(courseResponse.data || []);
+            const response = await getAssignments(buildParams());
+            setAssignments(response.data || []);
+            setPagination(response.pagination || { page: 1, limit: PAGE_LIMIT, total: (response.data || []).length, totalPages: 1 });
         } catch (requestError) {
-            setError(requestError.response?.data?.message || requestError.message || "Could not load faculty course assignments.");
+            setLoadError(requestError.response?.data?.message || requestError.message || "Could not load faculty course assignments.");
         } finally {
             setLoading(false);
         }
+    }, [buildParams]);
+
+    useEffect(() => {
+        let active = true;
+        Promise.all([getFaculty(), getCourses()])
+            .then(([facultyResponse, courseResponse]) => {
+                if (!active) return;
+                setFaculty((facultyResponse.data || []).filter((member) => member.role === "faculty"));
+                setCourses(courseResponse.data || []);
+            })
+            .catch(() => {});
+        return () => { active = false; };
     }, []);
 
     useEffect(() => {
         let active = true;
-        Promise.all([getAssignments(), getFaculty(), getCourses()])
-            .then(([assignmentResponse, facultyResponse, courseResponse]) => {
+        getAssignments(buildParams())
+            .then((response) => {
                 if (!active) return;
-                setAssignments(assignmentResponse.data || []);
-                setFaculty((facultyResponse.data || []).filter((member) => member.role === "faculty"));
-                setCourses(courseResponse.data || []);
+                setLoadError("");
+                setAssignments(response.data || []);
+                setPagination(response.pagination || { page: 1, limit: PAGE_LIMIT, total: (response.data || []).length, totalPages: 1 });
             })
             .catch((requestError) => {
-                if (active) setError(requestError.response?.data?.message || requestError.message || "Could not load faculty course assignments.");
+                if (active) setLoadError(requestError.response?.data?.message || requestError.message || "Could not load faculty course assignments.");
             })
             .finally(() => {
                 if (active) setLoading(false);
             });
         return () => { active = false; };
-    }, []);
+    }, [buildParams]);
 
     const openForm = (assignment) => {
         setEditing(assignment || "create");
@@ -64,22 +108,23 @@ export default function AssignmentManagement() {
             facultyId: assignment?.faculty?._id || "",
             courseId: assignment?.course?._id || ""
         });
-        setError("");
-        setNotice("");
+        setModalError("");
     };
 
     const save = async (event) => {
         event.preventDefault();
         setSaving(true);
-        setError("");
+        setModalError("");
         try {
             if (editing === "create") await createAssignment(values);
             else await updateAssignment(editing._id, values);
+            toast.success(`Course ${editing === "create" ? "assigned to faculty" : "assignment updated"} successfully.`);
             setEditing(null);
-            setNotice(`Course ${editing === "create" ? "assigned" : "assignment updated"} successfully.`);
-            await loadData();
+            await loadAssignments();
         } catch (requestError) {
-            setError(requestError.response?.data?.message || requestError.message || "Could not save this assignment.");
+            const msg = requestError.response?.data?.message || requestError.message || "Could not save this assignment.";
+            setModalError(msg);
+            toast.error(msg);
         } finally {
             setSaving(false);
         }
@@ -87,81 +132,193 @@ export default function AssignmentManagement() {
 
     const remove = async () => {
         setSaving(true);
-        setError("");
+        setModalError("");
         try {
             await deleteAssignment(deleting._id);
+            toast.success("Course assignment removed.");
             setDeleting(null);
-            setNotice("Course assignment removed.");
-            await loadData();
+            await loadAssignments();
         } catch (requestError) {
-            setError(requestError.response?.data?.message || requestError.message || "Could not remove this assignment.");
+            const msg = requestError.response?.data?.message || requestError.message || "Could not remove this assignment.";
+            setModalError(msg);
+            toast.error(msg);
         } finally {
             setSaving(false);
         }
     };
 
     const columns = [
-        { key: "faculty", label: "Faculty", render: (row) => row.faculty?.name || "Faculty unavailable" },
-        { key: "employeeId", label: "Employee ID", render: (row) => row.faculty?.employeeId || "—" },
-        { key: "course", label: "Course", render: (row) => row.course?.courseName || "Course unavailable" },
-        { key: "courseCode", label: "Course code", render: (row) => row.course?.courseCode || "—" },
+        {
+            key: "faculty",
+            label: "Faculty Member",
+            render: (row) => (
+                <div>
+                    <p className="font-semibold text-slate-900">{row.faculty?.name || "Faculty unavailable"}</p>
+                    <p className="text-xs text-slate-500">{row.faculty?.employeeId || "—"} {row.faculty?.department ? `· ${row.faculty.department}` : ""}</p>
+                </div>
+            )
+        },
+        {
+            key: "course",
+            label: "Course",
+            render: (row) => (
+                <div>
+                    <p className="font-semibold text-slate-900">{row.course?.courseName || "Course unavailable"}</p>
+                    <p className="text-xs text-slate-500">{row.course?.courseCode || "—"} {row.course?.department ? `· ${row.course.department}` : ""}</p>
+                </div>
+            )
+        },
+        {
+            key: "semester",
+            label: "Semester",
+            render: (row) => row.course?.semester ? `Sem ${row.course.semester}` : "—"
+        },
+        {
+            key: "status",
+            label: "Course Status",
+            render: (row) => (
+                <Badge tone={statusBadgeTone(row.course?.status || "Active")}>{row.course?.status || "Active"}</Badge>
+            )
+        },
         {
             key: "actions",
             label: "Actions",
-            render: (row) => <div className="flex items-center gap-2">
-                <Button variant="secondary" className="px-3 py-1.5" onClick={() => openForm(row)}>Edit</Button>
-                <Button variant="danger" className="px-3 py-1.5" onClick={() => setDeleting(row)}>Remove</Button>
-            </div>
+            render: (row) => (
+                <div className="flex items-center gap-2">
+                    <Button variant="secondary" size="sm" icon={Pencil} onClick={() => openForm(row)}>Edit</Button>
+                    <Button
+                        variant="danger"
+                        size="sm"
+                        icon={Trash2}
+                        onClick={() => {
+                            setModalError("");
+                            setDeleting(row);
+                        }}
+                    >
+                        Remove
+                    </Button>
+                </div>
+            )
         }
     ];
 
+    const hasFilters = Boolean(searchInput || facultyFilter);
+
     return (
         <section className="space-y-6">
-            <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                <div>
-                    <p className="text-sm font-semibold text-indigo-600">Administration</p>
-                    <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Faculty course assignments</h1>
-                    <p className="mt-2 text-sm text-slate-500">Assign courses and manage each faculty member’s teaching list.</p>
-                </div>
-                <Button onClick={() => openForm(null)}>Assign course</Button>
-            </header>
-            {notice && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
-            {error && !editing && <div role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
-            {loading ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading assignments…</div>
-                : <Table columns={columns} rows={assignments} emptyMessage="No courses have been assigned to faculty yet." />}
+            <PageHeader
+                eyebrow="Administration"
+                title="Course Assignments"
+                description="Assign courses to faculty members and manage teaching responsibilities."
+                actions={<Button icon={Plus} onClick={() => openForm(null)}>Assign Course</Button>}
+            />
 
-            {editing && <Modal title={editing === "create" ? "Assign course to faculty" : "Update course assignment"} onClose={() => setEditing(null)}>
-                <form onSubmit={save} className="space-y-4">
-                    <label className="block space-y-1.5 text-sm font-medium text-slate-700">
-                        <span>Faculty member</span>
-                        <select required value={values.facultyId} onChange={(event) => setValues((current) => ({ ...current, facultyId: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-100">
-                            <option value="">Select faculty</option>
-                            {faculty.map((member) => <option key={member._id} value={member._id}>{member.name} ({member.employeeId})</option>)}
-                        </select>
-                    </label>
-                    <label className="block space-y-1.5 text-sm font-medium text-slate-700">
-                        <span>Course</span>
-                        <select required value={values.courseId} onChange={(event) => setValues((current) => ({ ...current, courseId: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-100">
-                            <option value="">Select course</option>
-                            {courses.map((course) => <option key={course._id} value={course._id}>{course.courseName} ({course.courseCode})</option>)}
-                        </select>
-                    </label>
-                    {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2.5 text-sm text-rose-700">{error}</p>}
-                    <div className="flex justify-end gap-3 pt-2">
-                        <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
-                        <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save assignment"}</Button>
+            <AlertBanner message={loadError} onRetry={loadAssignments} />
+
+            <Card padding="p-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                        <Input
+                            name="assignment-search"
+                            type="search"
+                            icon={Search}
+                            placeholder="Search by faculty, employee ID, course name, or code…"
+                            value={searchInput}
+                            onChange={(event) => setSearchInput(event.target.value)}
+                        />
                     </div>
-                </form>
-            </Modal>}
-
-            {deleting && <Modal title="Remove course assignment?" onClose={() => setDeleting(null)}>
-                <p className="text-sm leading-6 text-slate-600">Remove <strong>{deleting.course?.courseName}</strong> from <strong>{deleting.faculty?.name}</strong>?</p>
-                {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 px-3 py-2.5 text-sm text-rose-700">{error}</p>}
-                <div className="mt-6 flex justify-end gap-3">
-                    <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
-                    <Button variant="danger" disabled={saving} onClick={remove}>{saving ? "Removing…" : "Remove assignment"}</Button>
+                    <Select
+                        name="assignment-faculty-filter"
+                        value={facultyFilter}
+                        placeholder="All faculty members"
+                        options={faculty.map((member) => ({ value: member._id, label: `${member.name} (${member.employeeId})` }))}
+                        onChange={(event) => {
+                            setFacultyFilter(event.target.value);
+                            setPage(1);
+                        }}
+                    />
                 </div>
-            </Modal>}
+                {hasFilters && (
+                    <div className="mt-3 flex justify-end">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={X}
+                            onClick={() => {
+                                setSearchInput("");
+                                setDebouncedSearch("");
+                                setFacultyFilter("");
+                                setPage(1);
+                            }}
+                        >
+                            Clear filters
+                        </Button>
+                    </div>
+                )}
+            </Card>
+
+            <Table
+                columns={columns}
+                rows={assignments}
+                loading={loading}
+                error={loadError}
+                onRetry={loadAssignments}
+                pagination={pagination}
+                onPageChange={setPage}
+                emptyTitle="No assignments found"
+                emptyMessage={hasFilters ? "Try adjusting your search or faculty filter." : "No courses have been assigned to faculty yet."}
+            />
+
+            {editing && (
+                <Modal
+                    title={editing === "create" ? "Assign course to faculty" : "Update course assignment"}
+                    onClose={() => setEditing(null)}
+                >
+                    <form onSubmit={save} className="space-y-4">
+                        <Select
+                            label="Faculty member"
+                            name="facultyId"
+                            required
+                            value={values.facultyId}
+                            placeholder="Select faculty member"
+                            options={faculty.map((member) => ({
+                                value: member._id,
+                                label: `${member.name} (${member.employeeId}) · ${member.department}`
+                            }))}
+                            onChange={(event) => setValues((current) => ({ ...current, facultyId: event.target.value }))}
+                        />
+                        <Select
+                            label="Course"
+                            name="courseId"
+                            required
+                            value={values.courseId}
+                            placeholder="Select course"
+                            options={courses.map((course) => ({
+                                value: course._id,
+                                label: `${course.courseName} (${course.courseCode}) · Sem ${course.semester}`
+                            }))}
+                            onChange={(event) => setValues((current) => ({ ...current, courseId: event.target.value }))}
+                        />
+                        <AlertBanner message={modalError} />
+                        <div className="flex justify-end gap-3 pt-2">
+                            <Button variant="secondary" onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
+                            <Button type="submit" loading={saving}>Save assignment</Button>
+                        </div>
+                    </form>
+                </Modal>
+            )}
+
+            {deleting && (
+                <ConfirmModal
+                    title="Remove course assignment?"
+                    message={<>Remove <strong>{deleting.course?.courseName}</strong> from <strong>{deleting.faculty?.name}</strong>?</>}
+                    confirmLabel="Remove assignment"
+                    loading={saving}
+                    error={modalError}
+                    onCancel={() => setDeleting(null)}
+                    onConfirm={remove}
+                />
+            )}
         </section>
     );
 }

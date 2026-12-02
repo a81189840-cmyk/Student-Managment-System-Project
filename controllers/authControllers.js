@@ -263,3 +263,42 @@ export const updateCurrentUser = async (req, res) => {
         });
     }
 };
+
+export const changePassword = async (req, res) => {
+    try {
+        const { userId, role } = req;
+        const { currentPassword, newPassword } = req.body || {};
+        if (!userId || !role) {
+            return res.status(401).json({ message: "User authentication required" });
+        }
+        if (typeof currentPassword !== "string" || !currentPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+            return res.status(400).json({ message: "Current password and a new password of at least 8 characters are required" });
+        }
+        if (currentPassword === newPassword) {
+            return res.status(400).json({ message: "New password must be different from your current password" });
+        }
+
+        const Model = role === "student" ? Student : (role === "faculty" || role === "admin") ? Faculty : null;
+        if (!Model) {
+            return res.status(400).json({ message: "Invalid user role" });
+        }
+
+        const user = await Model.findById(userId);
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        const isCurrentValid = await bcrypt.compare(currentPassword, user.password);
+        if (!isCurrentValid) {
+            return res.status(401).json({ message: "Current password is incorrect" });
+        }
+
+        user.password = await bcrypt.hash(newPassword, 10);
+        await user.save();
+
+        return res.status(200).json({ message: "Password updated successfully" });
+    } catch (error) {
+        console.error("Change password error:", error.message);
+        return res.status(500).json({ message: "Server error" });
+    }
+};

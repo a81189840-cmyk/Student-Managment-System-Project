@@ -13,6 +13,8 @@ import courseRoutes from './routes/courseRoutes.js';
 import facultyRoutes from './routes/facultyRoutes.js';
 import assignmentRoutes from './routes/assignmentRoutes.js';
 import enrollmentRoutes from './routes/enrollmentRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
+import { sanitizeRequest } from './middleware/securityMiddleware.js';
 
 // DNS configuration (local development only)
 if (!process.env.VERCEL) {
@@ -57,6 +59,7 @@ app.use(cors({
 
 // Middleware
 app.use(express.json());
+app.use(sanitizeRequest);
 
 // Root status route
 app.get('/', (req, res) => {
@@ -91,6 +94,7 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/faculty', facultyRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/enrollments', enrollmentRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // Global error handler
 app.use((err, req, res, next) => {
